@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+.env
+.pytest_cache/
+venv/
+*.db
+.DS_Store
+mock_stripe_invoice*.csv

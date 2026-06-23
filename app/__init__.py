@@ -1,0 +1,1 @@
+"""HogBill application package."""

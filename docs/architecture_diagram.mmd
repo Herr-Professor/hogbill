@@ -1,0 +1,35 @@
+flowchart LR
+    Demo["Demo terminal / curl / demo_event.py"] --> API["FastAPI routes<br/>auth, validation, org/product lookup"]
+
+    API --> Idem{"Idempotency checks<br/>idempotency_key<br/>event_id + organization_id"}
+    Idem -->|new event| Core["process_usage_event_core<br/>shared by API and Celery task"]
+    Idem -->|same payload| Duplicate["Return duplicate<br/>same usage_event_id and ledger_entry_id"]
+    Idem -->|changed payload| Conflict["HTTP 409 Conflict"]
+
+    Core --> Pricing["Pricing resolver<br/>version active at occurred_at"]
+    Pricing --> Ledger["Immutable usage_ledger_entries<br/>one row per usage_event_id"]
+
+    Ledger --> Usage["Usage summary endpoint<br/>per-product totals, free tier, billable units"]
+    Ledger --> Limits["Usage limit aggregator<br/>Celery beat every 30 seconds"]
+    Ledger --> Recon["Reconciliation engine<br/>ledger totals vs invoice lines"]
+
+    Limits --> OrgStatus["organizations.billing_status<br/>ok, approaching_limit, over_limit, billing_blocked"]
+    OrgStatus --> Flags["Feature flag endpoint<br/>billing-gated product decision"]
+
+    Recon --> Errors["reconciliation_errors<br/>quantity, amount, missing, duplicate,<br/>stale pricing, credit, cutoff, unpriced"]
+
+    API --> Postgres[("Postgres<br/>organizations, products, pricing_versions,<br/>usage_events, ledger, invoices, credits")]
+    Ledger --> Postgres
+    Recon --> Postgres
+    Limits --> Postgres
+
+    Beat["Celery beat"] --> Limits
+    Worker["Celery worker"] --> Core
+    Redis[("Redis<br/>Celery broker/backend")] --- Worker
+    Redis --- Beat
+
+    API --> PH["PostHog events<br/>usage_event_ingested"]
+    Ledger --> PH2["PostHog events<br/>ledger_entry_created"]
+    Recon --> PH3["PostHog events<br/>invoice_reconciled<br/>reconciliation_error_detected"]
+    Flags --> PH4["PostHog events<br/>billing_flag_evaluated"]
+    Limits --> PH5["PostHog events<br/>usage_limit_exceeded"]

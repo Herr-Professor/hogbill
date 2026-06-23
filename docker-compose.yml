@@ -1,0 +1,77 @@
+services:
+  db:
+    image: postgres:15
+    environment:
+      POSTGRES_USER: hogbill
+      POSTGRES_PASSWORD: hogbill
+      POSTGRES_DB: hogbill
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hogbill -d hogbill"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - hogbill-db:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7
+    ports:
+      - "6379:6379"
+
+  api:
+    build: .
+    image: hogbill-app:local
+    command: uvicorn app.api.routes:app --host 0.0.0.0 --port 8000
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg2://hogbill:hogbill@db:5432/hogbill}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      POSTHOG_API_KEY: ${POSTHOG_API_KEY:-}
+      POSTHOG_HOST: ${POSTHOG_HOST:-https://app.posthog.com}
+      API_KEY: ${API_KEY:-dev-api-key}
+      USAGE_LIMIT_DEFAULT: ${USAGE_LIMIT_DEFAULT:-2000000}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    ports:
+      - "8000:8000"
+
+  worker:
+    build: .
+    image: hogbill-app:local
+    command: celery -A app.billing.workers worker --loglevel=info
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg2://hogbill:hogbill@db:5432/hogbill}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      POSTHOG_API_KEY: ${POSTHOG_API_KEY:-}
+      POSTHOG_HOST: ${POSTHOG_HOST:-https://app.posthog.com}
+      API_KEY: ${API_KEY:-dev-api-key}
+      USAGE_LIMIT_DEFAULT: ${USAGE_LIMIT_DEFAULT:-2000000}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+  beat:
+    build: .
+    image: hogbill-app:local
+    command: celery -A app.billing.workers beat --loglevel=info
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg2://hogbill:hogbill@db:5432/hogbill}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      POSTHOG_API_KEY: ${POSTHOG_API_KEY:-}
+      POSTHOG_HOST: ${POSTHOG_HOST:-https://app.posthog.com}
+      API_KEY: ${API_KEY:-dev-api-key}
+      USAGE_LIMIT_DEFAULT: ${USAGE_LIMIT_DEFAULT:-2000000}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+volumes:
+  hogbill-db:
